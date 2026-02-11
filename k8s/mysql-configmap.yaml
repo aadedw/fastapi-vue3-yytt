@@ -1,0 +1,15 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-config
+  namespace: ruoyi-vue3
+data:
+  my.cnf: |
+    [mysqld]
+    max_connections = 1000
+    character-set-server = utf8mb4
+    collation-server = utf8mb4_unicode_ci
+    default-time-zone = +8:00
+    sql-mode = "STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,"
+    sql-mode += "ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION"

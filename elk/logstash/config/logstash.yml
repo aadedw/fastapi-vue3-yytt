@@ -1,0 +1,18 @@
+# Logstash基本配置
+node.name: logstash
+path.data: /usr/share/logstash/data
+path.logs: /usr/share/logstash/logs
+
+# 管道配置
+pipeline.id: main
+pipeline.workers: 4
+pipeline.batch.size: 125
+pipeline.batch.delay: 50
+
+# JVM配置
+# -Xms1g
+# -Xmx1g
+
+# 输出日志格式
+log.format: json
+log.level: info

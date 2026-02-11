@@ -1,0 +1,44 @@
+global:
+  scrape_interval:     15s # 默认抓取间隔
+  evaluation_interval: 15s # 默认规则评估间隔
+
+# 告警管理器配置
+alerting:
+  alertmanagers:
+  - static_configs:
+    - targets:
+      # - alertmanager:9093
+
+# 规则文件配置
+rule_files:
+  # - "first_rules.yml"
+  # - "second_rules.yml"
+
+# 抓取配置
+scrape_configs:
+  # Prometheus自身监控
+  - job_name: 'prometheus'
+    static_configs:
+    - targets: ['localhost:9090']
+
+  # APISIX监控
+  - job_name: 'apisix'
+    static_configs:
+    - targets: ['apisix:9091']
+    metrics_path: '/metrics'
+
+  # 后端服务监控
+  - job_name: 'backend'
+    metrics_path: '/api/metrics'
+    static_configs:
+    - targets: ['ruoyi-backend-my:9099']
+
+  # Redis监控 (可选，需要redis_exporter)
+  # - job_name: 'redis'
+  #   static_configs:
+  #   - targets: ['redis_exporter:9121']
+
+  # MySQL监控 (可选，需要mysqld_exporter)
+  # - job_name: 'mysql'
+  #   static_configs:
+  #   - targets: ['mysql_exporter:9104']

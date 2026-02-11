@@ -19,11 +19,8 @@ from sqlalchemy.engine import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import module_task  # noqa: F401
-from config.database import AsyncSessionLocal, quote_plus
+from config.database import quote_plus
 from config.env import DataBaseConfig, RedisConfig
-from module_admin.dao.job_dao import JobDao
-from module_admin.entity.vo.job_vo import JobLogModel, JobModel
-from module_admin.service.job_log_service import JobLogService
 from utils.log_util import logger
 
 
@@ -135,11 +132,6 @@ class SchedulerUtil:
         """
         logger.info('🔎 开始启动定时任务...')
         scheduler.start()
-        async with AsyncSessionLocal() as session:
-            job_list = await JobDao.get_job_list_for_scheduler(session)
-            for item in job_list:
-                cls.remove_scheduler_job(job_id=str(item.job_id))
-                cls.add_scheduler_job(item)
         scheduler.add_listener(cls.scheduler_event_listener, EVENT_ALL)
         logger.info('✅️ 系统初始定时任务加载成功')
 
@@ -178,57 +170,57 @@ class SchedulerUtil:
         return query_job
 
     @classmethod
-    def add_scheduler_job(cls, job_info: JobModel) -> None:
+    def add_scheduler_job(cls, job_info: dict) -> None:
         """
         根据输入的任务对象信息添加任务
 
         :param job_info: 任务对象信息
         :return:
         """
-        job_func = cls._import_function(job_info.invoke_target)
-        job_executor = job_info.job_executor
+        job_func = cls._import_function(job_info['invoke_target'])
+        job_executor = job_info['job_executor']
         if iscoroutinefunction(job_func):
             job_executor = 'default'
         scheduler.add_job(
             func=job_func,
-            trigger=MyCronTrigger.from_crontab(job_info.cron_expression),
-            args=job_info.job_args.split(',') if job_info.job_args else None,
-            kwargs=json.loads(job_info.job_kwargs) if job_info.job_kwargs else None,
-            id=str(job_info.job_id),
-            name=job_info.job_name,
-            misfire_grace_time=1000000000000 if job_info.misfire_policy == '3' else None,
-            coalesce=job_info.misfire_policy == '2',
-            max_instances=3 if job_info.concurrent == '0' else 1,
-            jobstore=job_info.job_group,
+            trigger=MyCronTrigger.from_crontab(job_info['cron_expression']),
+            args=job_info['job_args'].split(',') if job_info['job_args'] else None,
+            kwargs=json.loads(job_info['job_kwargs']) if job_info['job_kwargs'] else None,
+            id=str(job_info['job_id']),
+            name=job_info['job_name'],
+            misfire_grace_time=1000000000000 if job_info['misfire_policy'] == '3' else None,
+            coalesce=job_info['misfire_policy'] == '2',
+            max_instances=3 if job_info['concurrent'] == '0' else 1,
+            jobstore=job_info['job_group'],
             executor=job_executor,
         )
 
     @classmethod
-    def execute_scheduler_job_once(cls, job_info: JobModel) -> None:
+    def execute_scheduler_job_once(cls, job_info: dict) -> None:
         """
         根据输入的任务对象执行一次任务
 
         :param job_info: 任务对象信息
         :return:
         """
-        job_func = cls._import_function(job_info.invoke_target)
-        job_executor = job_info.job_executor
+        job_func = cls._import_function(job_info['invoke_target'])
+        job_executor = job_info['job_executor']
         if iscoroutinefunction(job_func):
             job_executor = 'default'
         job_trigger = DateTrigger()
-        if job_info.status == '0':
-            job_trigger = OrTrigger(triggers=[DateTrigger(), MyCronTrigger.from_crontab(job_info.cron_expression)])
+        if job_info['status'] == '0':
+            job_trigger = OrTrigger(triggers=[DateTrigger(), MyCronTrigger.from_crontab(job_info['cron_expression'])])
         scheduler.add_job(
             func=job_func,
             trigger=job_trigger,
-            args=job_info.job_args.split(',') if job_info.job_args else None,
-            kwargs=json.loads(job_info.job_kwargs) if job_info.job_kwargs else None,
-            id=str(job_info.job_id),
-            name=job_info.job_name,
-            misfire_grace_time=1000000000000 if job_info.misfire_policy == '3' else None,
-            coalesce=job_info.misfire_policy == '2',
-            max_instances=3 if job_info.concurrent == '0' else 1,
-            jobstore=job_info.job_group,
+            args=job_info['job_args'].split(',') if job_info['job_args'] else None,
+            kwargs=json.loads(job_info['job_kwargs']) if job_info['job_kwargs'] else None,
+            id=str(job_info['job_id']),
+            name=job_info['job_name'],
+            misfire_grace_time=1000000000000 if job_info['misfire_policy'] == '3' else None,
+            coalesce=job_info['misfire_policy'] == '2',
+            max_instances=3 if job_info['concurrent'] == '0' else 1,
+            jobstore=job_info['job_group'],
             executor=job_executor,
         )
 
@@ -267,27 +259,7 @@ class SchedulerUtil:
                 job_executor = query_job_info.get('executor')
                 # 获取调用目标字符串
                 invoke_target = query_job_info.get('func')
-                # 获取调用函数位置参数
-                job_args = ','.join(query_job_info.get('args'))
-                # 获取调用函数关键字参数
-                job_kwargs = json.dumps(query_job_info.get('kwargs'))
-                # 获取任务触发器
-                job_trigger = str(query_job_info.get('trigger'))
                 # 构造日志消息
                 job_message = f'事件类型: {event_type}, 任务ID: {job_id}, 任务名称: {job_name}, 执行于{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}'
-                job_log = JobLogModel(
-                    jobName=job_name,
-                    jobGroup=job_group,
-                    jobExecutor=job_executor,
-                    invokeTarget=invoke_target,
-                    jobArgs=job_args,
-                    jobKwargs=job_kwargs,
-                    jobTrigger=job_trigger,
-                    jobMessage=job_message,
-                    status=status,
-                    exceptionInfo=exception_info,
-                    createTime=datetime.now(),
-                )
-                session = SessionLocal()
-                JobLogService.add_job_log_services(session, job_log)
-                session.close()
+                # 输出日志
+                logger.info(f'定时任务执行记录: {job_message}, 状态: {status}, 异常: {exception_info}')

@@ -2,6 +2,7 @@ from typing import Union
 
 from fastapi import Depends, Request, params
 
+from common.auth_client import get_auth_client
 from common.context import RequestContext
 from exceptions.exception import PermissionException
 from utils.dependency_util import DependencyUtil
@@ -22,23 +23,43 @@ class CheckUserInterfaceAuth:
         self.perm = perm
         self.is_strict = is_strict
 
-    def __call__(self, request: Request) -> bool:
+    async def __call__(self, request: Request) -> bool:
         DependencyUtil.check_exclude_routes(
             request, err_msg='当前路由不在认证规则内，不可使用CheckUserInterfaceAuth依赖项'
         )
         current_user = RequestContext.get_current_user()
-        user_auth_list = current_user.permissions
-        if '*:*:*' in user_auth_list:
-            return True
-        if isinstance(self.perm, str) and self.perm in user_auth_list:
-            return True
-        if isinstance(self.perm, list):
-            if self.is_strict:
-                if all(perm_str in user_auth_list for perm_str in self.perm):
-                    return True
-            elif any(perm_str in user_auth_list for perm_str in self.perm):
+        
+        # 调用Auth服务进行权限检查
+        auth_client = get_auth_client()
+        try:
+            # 超级管理员直接通过（检查权限标识或用户ID）
+            if '*:*:*' in current_user.permissions or current_user.user.user_id == 1:
                 return True
-        raise PermissionException(data='', message='该用户无此接口权限')
+                
+            if isinstance(self.perm, str):
+                has_perm = await auth_client.check_permission(current_user.user.user_id, self.perm)
+                if has_perm:
+                    return True
+            elif isinstance(self.perm, list):
+                if self.is_strict:
+                    # 严格模式：所有权限都需要有
+                    all_has = True
+                    for perm_str in self.perm:
+                        has_perm = await auth_client.check_permission(current_user.user.user_id, perm_str)
+                        if not has_perm:
+                            all_has = False
+                            break
+                    if all_has:
+                        return True
+                else:
+                    # 非严格模式：只要有一个权限即可
+                    for perm_str in self.perm:
+                        has_perm = await auth_client.check_permission(current_user.user.user_id, perm_str)
+                        if has_perm:
+                            return True
+            raise PermissionException(data='', message='该用户无此接口权限')
+        finally:
+            await auth_client.close()
 
 
 class CheckRoleInterfaceAuth:

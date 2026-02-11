@@ -332,7 +332,8 @@ import { listJob, getJob, delJob, addJob, updateJob, runJob, changeJobStatus } f
 
 const router = useRouter();
 const { proxy } = getCurrentInstance();
-const { sys_job_group, sys_job_status, sys_job_executor } = proxy.useDict("sys_job_group", "sys_job_status", "sys_job_executor");
+const { sys_job_group, sys_job_status, sys_job_executor } = proxy.useDict("sys_job_group", "sys_job_status", "sys_job_executor") || {};
+console.log('获取字典数据成功，字典数据:', { sys_job_group, sys_job_status, sys_job_executor });
 
 const jobList = ref([]);
 const open = ref(false);
@@ -368,19 +369,28 @@ const { queryParams, form, rules } = toRefs(data);
 /** 查询定时任务列表 */
 function getList() {
   loading.value = true;
+  console.log('开始获取定时任务列表，查询参数:', queryParams.value);
   listJob(queryParams.value).then(response => {
-    jobList.value = response.rows;
-    total.value = response.total;
+    console.log('获取定时任务列表成功，响应数据:', response);
+    jobList.value = response.data?.rows || [];
+    total.value = response.data?.total || 0;
+    loading.value = false;
+  }).catch(error => {
+    console.error('获取定时任务列表失败，错误信息:', error);
+    jobList.value = [];
+    total.value = 0;
     loading.value = false;
   });
 }
 /** 任务组名字典翻译 */
 function jobGroupFormat(row, column) {
-  return proxy.selectDictLabel(sys_job_group.value, row.jobGroup);
+  console.log('任务组名字典翻译，字典数据:', sys_job_group?.value, '任务组值:', row.jobGroup);
+  return proxy.selectDictLabel(sys_job_group?.value || {}, row.jobGroup);
 }
 /** 任务执行器名字典翻译 */
 function jobExecutorFormat(row, column) {
-  return proxy.selectDictLabel(sys_job_executor.value, row.jobExecutor);
+  console.log('任务执行器名字典翻译，字典数据:', sys_job_executor?.value, '任务执行器值:', row.jobExecutor);
+  return proxy.selectDictLabel(sys_job_executor?.value || {}, row.jobExecutor);
 }
 /** 取消按钮 */
 function cancel() {
@@ -455,7 +465,7 @@ function handleRun(row) {
 /** 任务详细信息 */
 function handleView(row) {
   getJob(row.jobId).then(response => {
-    form.value = response.data;
+    form.value = response.data || {};
     openView.value = true;
   });
 }
@@ -484,7 +494,7 @@ function handleUpdate(row) {
   reset();
   const jobId = row.jobId || ids.value;
   getJob(jobId).then(response => {
-    form.value = response.data;
+    form.value = response.data || {};
     open.value = true;
     title.value = "修改任务";
   });

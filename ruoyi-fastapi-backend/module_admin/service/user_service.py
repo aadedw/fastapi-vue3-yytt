@@ -38,6 +38,7 @@ from module_admin.service.post_service import PostService
 from module_admin.service.role_service import RoleService
 from utils.common_util import CamelCaseUtil
 from utils.excel_util import ExcelUtil
+from utils.log_util import logger
 from utils.pwd_util import PwdUtil
 
 
@@ -208,9 +209,12 @@ class UserService:
         :param page_object: 编辑用户对象
         :return: 编辑用户校验结果
         """
-        edit_user = page_object.model_dump(exclude_unset=True, exclude={'admin'})
+        # 使用by_alias=False确保生成的字典使用蛇形命名的字段名，与数据库表保持一致
+        edit_user = page_object.model_dump(exclude_unset=True, exclude={'admin'}, by_alias=False)
         cls._deal_edit_user(page_object, edit_user)
-        user_info = await cls.user_detail_services(query_db, edit_user.get('user_id'))
+        # 优先从page_object直接获取user_id，避免字段名映射问题
+        user_id = page_object.user_id
+        user_info = await cls.user_detail_services(query_db, user_id)
         if user_info.data and user_info.data.user_id:
             if page_object.type not in ['status', 'avatar', 'pwd']:
                 if not await cls.check_user_name_unique_services(query_db, page_object):
@@ -222,17 +226,17 @@ class UserService:
             try:
                 await UserDao.edit_user_dao(query_db, edit_user)
                 if page_object.type not in {'status', 'avatar', 'pwd'}:
-                    await UserDao.delete_user_role_dao(query_db, UserRoleModel(userId=page_object.user_id))
-                    await UserDao.delete_user_post_dao(query_db, UserPostModel(userId=page_object.user_id))
+                    await UserDao.delete_user_role_dao(query_db, UserRoleModel(user_id=page_object.user_id))
+                    await UserDao.delete_user_post_dao(query_db, UserPostModel(user_id=page_object.user_id))
                     if page_object.role_ids:
                         for role in page_object.role_ids:
                             await UserDao.add_user_role_dao(
-                                query_db, UserRoleModel(userId=page_object.user_id, roleId=role)
+                                query_db, UserRoleModel(user_id=page_object.user_id, role_id=role)
                             )
                     if page_object.post_ids:
                         for post in page_object.post_ids:
                             await UserDao.add_user_post_dao(
-                                query_db, UserPostModel(userId=page_object.user_id, postId=post)
+                                query_db, UserPostModel(user_id=page_object.user_id, post_id=post)
                             )
                 await query_db.commit()
                 return CrudResponseModel(is_success=True, message='更新成功')
@@ -284,6 +288,8 @@ class UserService:
         roles = await RoleService.get_role_select_option_services(query_db)
         if user_id != '':
             query_user = await UserDao.get_user_detail_by_id(query_db, user_id=user_id)
+            if not query_user.get('user_basic_info'):
+                return UserDetailModel(posts=posts, roles=roles)
             post_ids = ','.join([str(row.post_id) for row in query_user.get('user_post_info')])
             post_ids_list = [row.post_id for row in query_user.get('user_post_info')]
             role_ids = ','.join([str(row.role_id) for row in query_user.get('user_role_info')])
@@ -315,6 +321,11 @@ class UserService:
         :return: 用户id对应的信息
         """
         query_user = await UserDao.get_user_detail_by_id(query_db, user_id=user_id)
+        logger.info(f'查询用户信息结果: {query_user}')
+        logger.info(f'用户基本信息: {query_user.get("user_basic_info")}')
+        logger.info(f'用户id: {user_id}')
+        if not query_user.get('user_basic_info'):
+            raise ServiceException(message='用户不存在')
         post_ids = ','.join([str(row.post_id) for row in query_user.get('user_post_info')])
         post_group = ','.join([row.post_name for row in query_user.get('user_post_info')])
         role_ids = ','.join([str(row.role_id) for row in query_user.get('user_role_info')])

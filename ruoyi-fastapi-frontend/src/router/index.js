@@ -157,6 +157,32 @@ export const dynamicRoutes = [
         meta: { title: '修改生成配置', activeMenu: '/tool/gen' }
       }
     ]
+  },
+  {
+    path: '/apps',
+    component: Layout,
+    permissions: ['ai:chat:list'],
+    children: [
+      {
+        path: 'ai',
+        component: () => import('@/views/apps/ai/index'),
+        name: 'AIChat',
+        meta: { title: 'AI对话', icon: 'bot' }
+      }
+    ]
+  },
+  {
+    path: '/monitor/log',
+    component: Layout,
+    permissions: ['monitor:log:list'],
+    children: [
+      {
+        path: 'index',
+        component: () => import('@/views/monitor/log/index'),
+        name: 'LogMonitor',
+        meta: { title: '系统日志', icon: 'log' }
+      }
+    ]
   }
 ]
 

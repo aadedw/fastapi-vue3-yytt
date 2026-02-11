@@ -20,7 +20,9 @@ from utils.log_util import logger
 from utils.response_util import ResponseUtil
 
 menu_controller = APIRouterPro(
-    prefix='/system/menu', order_num=5, tags=['系统管理-菜单管理'], dependencies=[PreAuthDependency()]
+    prefix='/system/menu', order_num=5, tags=['系统管理-菜单管理'], dependencies=[
+        PreAuthDependency()
+    ]
 )
 
 
@@ -30,6 +32,7 @@ menu_controller = APIRouterPro(
     description='用于获取当前用户可见的菜单树',
     response_model=DataResponseModel[list[MenuTreeModel]],
 )
+@Log(title='菜单管理', business_type=BusinessType.OTHER)
 async def get_system_menu_tree(
     request: Request,
     query_db: Annotated[AsyncSession, DBSessionDependency()],

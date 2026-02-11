@@ -40,17 +40,34 @@ export default defineConfig(({ mode, command }) => {
     },
     // vite 相关配置
     server: {
-      port: 80,
+      port: 8001,
       host: true,
       open: true,
       proxy: {
-        // https://cn.vitejs.dev/config/#server-proxy
-        '/dev-api': {
-          target: 'http://127.0.0.1:9099',
-          changeOrigin: true,
-          rewrite: (p) => p.replace(/^\/dev-api/, '')
+      // https://cn.vitejs.dev/config/#server-proxy
+      // 统一使用docker-api前缀的API请求代理规则
+      '/docker-api': {
+        target: 'http://127.0.0.1:12580',
+        changeOrigin: true,
+        ws: true,
+        headers: {
+          Connection: 'keep-alive'
+        },
+        configure: (proxy, options) => {
+          proxy.on('proxyRes', (proxyRes, req, res) => {
+            // 对于SSE流式响应，禁用缓冲
+            if (proxyRes.headers['content-type']?.includes('text/event-stream')) {
+              // 移除可能导致缓冲的头
+              delete proxyRes.headers['content-length'];
+              // 确保使用chunked传输编码
+              proxyRes.headers['transfer-encoding'] = 'chunked';
+              // 禁用代理缓冲
+              proxyRes.headers['x-no-buffer'] = 'true';
+            }
+          });
         }
       }
+    }
     },
     //fix:error:stdin>:7356:1: warning: "@charset" must be the first rule in the file
     css: {

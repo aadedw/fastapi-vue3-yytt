@@ -16,8 +16,8 @@ class AppSettings(BaseSettings):
 
     app_env: str = 'dev'
     app_name: str = 'RuoYi-FasAPI'
-    app_root_path: str = '/dev-api'
-    app_host: str = '0.0.0.0'
+    app_root_path: str = '/'
+    app_host: str = '127.0.0.1'
     app_port: int = 9099
     app_version: str = '1.0.0'
     app_reload: bool = True
@@ -30,7 +30,7 @@ class JwtSettings(BaseSettings):
     Jwt配置
     """
 
-    jwt_secret_key: str = 'b01c66dc2c58dc6a0aabfe2144256be36226de378bf87f72c0c795dda67f4d55'
+    jwt_secret: str = 'b01c66dc2c58dc6a0aabfe2144256be36226de378bf87f72c0c795dda67f4d55'
     jwt_algorithm: str = 'HS256'
     jwt_expire_minutes: int = 1440
     jwt_redis_expire_minutes: int = 30
@@ -71,6 +71,41 @@ class RedisSettings(BaseSettings):
     redis_username: str = ''
     redis_password: str = ''
     redis_database: int = 2
+
+
+class ConsulSettings(BaseSettings):
+    """
+    Consul配置
+    """
+
+    consul_host: str = 'consul'
+    consul_port: int = 8500
+    consul_service_name: str = 'core'  # 使用SERVICE_NAME环境变量或默认值
+    consul_service_tags: str = 'fastapi,ruoyi'
+    consul_check_interval: str = '10s'
+    consul_check_timeout: str = '5s'
+    consul_enabled: bool = True
+
+    class Config:
+        env_prefix = ''
+        fields = {
+            'consul_service_name': {
+                'env': ['SERVICE_NAME', 'CONSUL_SERVICE_NAME']
+            }
+        }
+
+
+class AISettings(BaseSettings):
+    """
+    AI大模型配置 - 阿里百炼DashScope (OpenAI兼容模式)
+    """
+
+    ai_api_key: str = ''
+    ai_endpoint: str = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+    ai_model_name: str = 'qwen-turbo'
+    ai_timeout: int = 60
+    ai_max_tokens: int = 2000
+    ai_temperature: float = 0.7
 
 
 class GenSettings:
@@ -158,6 +193,42 @@ class GetConfig:
         """
         获取应用配置
         """
+        try:
+            from common.consul.consul_util import ConsulUtil
+            # 直接使用ConsulSettings获取Consul配置，避免导入尚未定义的ConsulConfig
+            consul_config = ConsulSettings()
+            if consul_config.consul_enabled:
+                # 从Consul KV读取应用配置
+                app_env = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "app/env")
+                if app_env:
+                    os.environ["APP_ENV"] = app_env
+                
+                app_name = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "app/name")
+                if app_name:
+                    os.environ["APP_NAME"] = app_name
+                    
+                app_root_path = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "app/root_path")
+                if app_root_path:
+                    os.environ["APP_ROOT_PATH"] = app_root_path
+                    
+                app_host = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "app/host")
+                if app_host:
+                    os.environ["APP_HOST"] = app_host
+                    
+                app_port = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "app/port")
+                if app_port:
+                    os.environ["APP_PORT"] = app_port
+                    
+                app_version = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "app/version")
+                if app_version:
+                    os.environ["APP_VERSION"] = app_version
+                    
+                app_reload = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "app/reload")
+                if app_reload:
+                    os.environ["APP_RELOAD"] = app_reload
+        except Exception as e:
+            print(f"从Consul KV读取应用配置失败: {e}")
+            
         # 实例化应用配置模型
         return AppSettings()
 
@@ -165,6 +236,30 @@ class GetConfig:
         """
         获取Jwt配置
         """
+        try:
+            from common.consul.consul_util import ConsulUtil
+            # 直接使用ConsulSettings获取Consul配置，避免导入尚未定义的ConsulConfig
+            consul_config = ConsulSettings()
+            if consul_config.consul_enabled:
+                # 从Consul KV读取JWT配置
+                jwt_secret = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "jwt/secret")
+                if jwt_secret:
+                    os.environ["JWT_SECRET"] = jwt_secret
+                    
+                jwt_algorithm = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "jwt/algorithm")
+                if jwt_algorithm:
+                    os.environ["JWT_ALGORITHM"] = jwt_algorithm
+                    
+                jwt_expire_minutes = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "jwt/expire_minutes")
+                if jwt_expire_minutes:
+                    os.environ["JWT_EXPIRE_MINUTES"] = jwt_expire_minutes
+                    
+                jwt_redis_expire_minutes = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "jwt/redis_expire_minutes")
+                if jwt_redis_expire_minutes:
+                    os.environ["JWT_REDIS_EXPIRE_MINUTES"] = jwt_redis_expire_minutes
+        except Exception as e:
+            print(f"从Consul KV读取JWT配置失败: {e}")
+            
         # 实例化Jwt配置模型
         return JwtSettings()
 
@@ -172,6 +267,38 @@ class GetConfig:
         """
         获取数据库配置
         """
+        try:
+            from common.consul.consul_util import ConsulUtil
+            # 直接使用ConsulSettings获取Consul配置，避免导入尚未定义的ConsulConfig
+            consul_config = ConsulSettings()
+            if consul_config.consul_enabled:
+                # 从Consul KV读取数据库配置
+                db_type = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "database/type")
+                if db_type:
+                    os.environ["DB_TYPE"] = db_type
+                    
+                db_host = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "database/host")
+                if db_host:
+                    os.environ["DB_HOST"] = db_host
+                    
+                db_port = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "database/port")
+                if db_port:
+                    os.environ["DB_PORT"] = db_port
+                    
+                db_username = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "database/username")
+                if db_username:
+                    os.environ["DB_USERNAME"] = db_username
+                    
+                db_password = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "database/password")
+                if db_password:
+                    os.environ["DB_PASSWORD"] = db_password
+                    
+                db_database = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "database/database")
+                if db_database:
+                    os.environ["DB_DATABASE"] = db_database
+        except Exception as e:
+            print(f"从Consul KV读取数据库配置失败: {e}")
+            
         # 实例化数据库配置模型
         return DataBaseSettings()
 
@@ -179,8 +306,112 @@ class GetConfig:
         """
         获取Redis配置
         """
+        try:
+            from common.consul.consul_util import ConsulUtil
+            # 直接使用ConsulSettings获取Consul配置，避免导入尚未定义的ConsulConfig
+            consul_config = ConsulSettings()
+            if consul_config.consul_enabled:
+                # 从Consul KV读取Redis配置
+                redis_host = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "redis/host")
+                if redis_host:
+                    os.environ["REDIS_HOST"] = redis_host
+                    
+                redis_port = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "redis/port")
+                if redis_port:
+                    os.environ["REDIS_PORT"] = redis_port
+                    
+                redis_username = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "redis/username")
+                if redis_username:
+                    os.environ["REDIS_USERNAME"] = redis_username
+                    
+                redis_password = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "redis/password")
+                if redis_password:
+                    os.environ["REDIS_PASSWORD"] = redis_password
+                    
+                redis_database = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "redis/database")
+                if redis_database:
+                    os.environ["REDIS_DATABASE"] = redis_database
+        except Exception as e:
+            print(f"从Consul KV读取Redis配置失败: {e}")
+            
         # 实例化Redis配置模型
         return RedisSettings()
+
+    def get_consul_config(self) -> ConsulSettings:
+        """
+        获取Consul配置
+        """
+        try:
+            from common.consul.consul_util import ConsulUtil
+            # 从本地环境变量先读取Consul基本配置
+            consul_config = ConsulSettings()
+            if consul_config.consul_enabled:
+                # 从Consul KV读取Consul配置
+                consul_host = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "consul/host")
+                if consul_host:
+                    os.environ["CONSUL_HOST"] = consul_host
+                    
+                consul_port = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "consul/port")
+                if consul_port:
+                    os.environ["CONSUL_PORT"] = consul_port
+                    
+                consul_service_name = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "consul/service_name")
+                if consul_service_name:
+                    os.environ["CONSUL_SERVICE_NAME"] = consul_service_name
+                    
+                consul_service_tags = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "consul/service_tags")
+                if consul_service_tags:
+                    os.environ["CONSUL_SERVICE_TAGS"] = consul_service_tags
+                    
+                consul_check_interval = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "consul/check_interval")
+                if consul_check_interval:
+                    os.environ["CONSUL_CHECK_INTERVAL"] = consul_check_interval
+                    
+                consul_check_timeout = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "consul/check_timeout")
+                if consul_check_timeout:
+                    os.environ["CONSUL_CHECK_TIMEOUT"] = consul_check_timeout
+        except Exception as e:
+            print(f"从Consul KV读取Consul配置失败: {e}")
+            
+        return ConsulSettings()
+
+    def get_ai_config(self) -> AISettings:
+        """
+        获取AI大模型配置
+        """
+        try:
+            from common.consul.consul_util import ConsulUtil
+            # 直接使用ConsulSettings获取Consul配置，避免导入尚未定义的ConsulConfig
+            consul_config = ConsulSettings()
+            if consul_config.consul_enabled:
+                # 从Consul KV读取AI配置
+                ai_api_key = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "ai/api_key")
+                if ai_api_key:
+                    os.environ["AI_API_KEY"] = ai_api_key
+                    
+                ai_endpoint = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "ai/endpoint")
+                if ai_endpoint:
+                    os.environ["AI_ENDPOINT"] = ai_endpoint
+                    
+                ai_model_name = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "ai/model_name")
+                if ai_model_name:
+                    os.environ["AI_MODEL_NAME"] = ai_model_name
+                    
+                ai_timeout = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "ai/timeout")
+                if ai_timeout:
+                    os.environ["AI_TIMEOUT"] = ai_timeout
+                    
+                ai_max_tokens = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "ai/max_tokens")
+                if ai_max_tokens:
+                    os.environ["AI_MAX_TOKENS"] = ai_max_tokens
+                    
+                ai_temperature = ConsulUtil.get_kv(consul_config.consul_host, consul_config.consul_port, "ai/temperature")
+                if ai_temperature:
+                    os.environ["AI_TEMPERATURE"] = ai_temperature
+        except Exception as e:
+            print(f"从Consul KV读取AI配置失败: {e}")
+            
+        return AISettings()
 
     def get_gen_config(self) -> GenSettings:
         """
@@ -227,8 +458,9 @@ class GetConfig:
         # 运行环境不为空时按命令行参数加载对应.env文件
         if run_env != '':
             env_file = f'.env.{run_env}'
-        # 加载配置
-        load_dotenv(env_file)
+        # 加载配置 - 使用绝对路径
+        env_file_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', env_file)
+        load_dotenv(env_file_path)
 
 
 # 实例化获取配置类
@@ -241,6 +473,10 @@ JwtConfig = get_config.get_jwt_config()
 DataBaseConfig = get_config.get_database_config()
 # Redis配置
 RedisConfig = get_config.get_redis_config()
+# Consul配置
+ConsulConfig = get_config.get_consul_config()
+# AI大模型配置
+AIConfig = get_config.get_ai_config()
 # 代码生成配置
 GenConfig = get_config.get_gen_config()
 # 上传配置

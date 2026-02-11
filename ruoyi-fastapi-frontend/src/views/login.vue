@@ -25,7 +25,7 @@
           <template #prefix><svg-icon icon-class="password" class="el-input__icon input-icon" /></template>
         </el-input>
       </el-form-item>
-      <el-form-item prop="code" v-if="captchaEnabled">
+      <el-form-item prop="code" v-if="captchaEnabled && loginForm.verificationMethod === 'captcha'">
         <el-input
           v-model="loginForm.code"
           size="large"
@@ -38,6 +38,37 @@
         </el-input>
         <div class="login-code">
           <img :src="codeUrl" @click="getCode" class="login-code-img"/>
+        </div>
+      </el-form-item>
+      <el-form-item prop="smsCode" v-if="loginForm.verificationMethod === 'sms'">
+        <el-input
+          v-model="loginForm.smsCode"
+          size="large"
+          auto-complete="off"
+          placeholder="短信验证码"
+          style="width: 63%"
+          @keyup.enter="handleLogin"
+        >
+          <template #prefix><svg-icon icon-class="message" class="el-input__icon input-icon" /></template>
+        </el-input>
+        <div class="login-sms-code">
+          <el-button 
+            type="primary" 
+            size="large" 
+            :disabled="smsCodeDisabled"
+            @click="handleSendSmsCode"
+            style="height: 40px;"
+          >
+            {{ smsCodeButtonText }}
+          </el-button>
+        </div>
+      </el-form-item>
+      <el-form-item>
+        <div class="verification-method">
+          <el-radio-group v-model="loginForm.verificationMethod" @change="onVerificationMethodChange">
+            <el-radio value="captcha">图片验证码</el-radio>
+            <el-radio value="sms">短信验证码</el-radio>
+          </el-radio-group>
         </div>
       </el-form-item>
       <el-checkbox v-model="loginForm.rememberMe" style="margin:0px 0px 25px 0px;">记住密码</el-checkbox>
@@ -65,7 +96,7 @@
 </template>
 
 <script setup>
-import { getCodeImg } from "@/api/login";
+import { getCodeImg, sendSmsCode } from "@/api/login";
 import Cookies from "js-cookie";
 import { encrypt, decrypt } from "@/utils/jsencrypt";
 import useUserStore from '@/store/modules/user'
@@ -78,18 +109,21 @@ const route = useRoute();
 const router = useRouter();
 const { proxy } = getCurrentInstance();
 
-const loginForm = ref({
+const loginForm = reactive({
   username: "",
   password: "",
   rememberMe: false,
   code: "",
-  uuid: ""
+  uuid: "",
+  smsCode: "",
+  verificationMethod: "captcha" // 默认使用图片验证码
 });
 
 const loginRules = {
   username: [{ required: true, trigger: "blur", message: "请输入您的账号" }],
   password: [{ required: true, trigger: "blur", message: "请输入您的密码" }],
-  code: [{ required: true, trigger: "change", message: "请输入验证码" }]
+  code: [{ required: true, trigger: "change", message: "请输入验证码" }],
+  smsCode: [{ required: true, trigger: "change", message: "请输入短信验证码" }]
 };
 
 const codeUrl = ref("");
@@ -100,27 +134,55 @@ const captchaEnabled = ref(true);
 const register = ref(false);
 const redirect = ref(undefined);
 
+// 短信验证码相关状态
+const smsCodeDisabled = ref(false);
+const smsCodeButtonText = ref("获取验证码");
+let smsCodeTimer = null;
+
 watch(route, (newRoute) => {
     redirect.value = newRoute.query && newRoute.query.redirect;
 }, { immediate: true });
 
-function handleLogin() {
-  proxy.$refs.loginRef.validate(valid => {
+async function handleLogin() {
+  proxy.$refs.loginRef.validate(async valid => {
     if (valid) {
       loading.value = true;
-      // 勾选了需要记住密码设置在 cookie 中设置记住用户名和密码
-      if (loginForm.value.rememberMe) {
-        Cookies.set("username", loginForm.value.username, { expires: 30 });
-        Cookies.set("password", encrypt(loginForm.value.password), { expires: 30 });
-        Cookies.set("rememberMe", loginForm.value.rememberMe, { expires: 30 });
+      if (loginForm.rememberMe) {
+        Cookies.set("username", loginForm.username, { expires: 30 });
+        Cookies.set("password", encrypt(loginForm.password), { expires: 30 });
+        Cookies.set("rememberMe", loginForm.rememberMe, { expires: 30 });
       } else {
-        // 否则移除
         Cookies.remove("username");
         Cookies.remove("password");
         Cookies.remove("rememberMe");
       }
-      // 调用action的登录方法
-      userStore.login(loginForm.value).then(() => {
+      // 收集登录信息
+      const getLoginInfo = async () => {
+        return {
+          browser: navigator.userAgent,
+          os: navigator.platform,
+          loginTime: new Date().toISOString()
+        };
+      };
+      
+      const login_info = await getLoginInfo();
+      const loginParams = {
+        username: loginForm.username,
+        password: loginForm.password,
+        verificationMethod: loginForm.verificationMethod,
+        login_info: login_info
+      };
+      
+      if (loginForm.verificationMethod === 'captcha') {
+        loginParams.code = loginForm.code;
+        loginParams.uuid = loginForm.uuid;
+      } else if (loginForm.verificationMethod === 'sms') {
+        loginParams.sms_code = loginForm.smsCode;
+      }
+      
+      console.log('发送登录请求，参数：', JSON.stringify(loginParams, null, 2));
+      
+      userStore.login(loginParams).then(() => {
         const query = route.query;
         const otherQueryParams = Object.keys(query).reduce((acc, cur) => {
           if (cur !== "redirect") {
@@ -131,13 +193,47 @@ function handleLogin() {
         router.push({ path: redirect.value || "/", query: otherQueryParams });
       }).catch(() => {
         loading.value = false;
-        // 重新获取验证码
-        if (captchaEnabled.value) {
+        if (captchaEnabled.value && loginForm.verificationMethod === 'captcha') {
           getCode();
         }
       });
     }
   });
+}
+
+function handleSendSmsCode() {
+  if (!loginForm.username) {
+    proxy.$message.error('请输入用户名');
+    return;
+  }
+  
+  smsCodeDisabled.value = true;
+  smsCodeButtonText.value = '发送中...';
+  
+  sendSmsCode(loginForm.username).then(res => {
+    proxy.$message.success('短信验证码已发送到用户绑定的手机号');
+    let countDown = 60;
+    smsCodeButtonText.value = `${countDown}秒后重新获取`;
+    smsCodeTimer = setInterval(() => {
+      countDown--;
+      if (countDown <= 0) {
+        clearInterval(smsCodeTimer);
+        smsCodeDisabled.value = false;
+        smsCodeButtonText.value = "获取验证码";
+      } else {
+        smsCodeButtonText.value = `${countDown}秒后重新获取`;
+      }
+    }, 1000);
+  }).catch(() => {
+    smsCodeDisabled.value = false;
+    smsCodeButtonText.value = "获取验证码";
+  });
+}
+
+function onVerificationMethodChange() {
+  loginForm.code = '';
+  loginForm.uuid = '';
+  loginForm.smsCode = '';
 }
 
 function getCode() {
@@ -146,7 +242,7 @@ function getCode() {
     register.value = res.registerEnabled === undefined ? false : res.registerEnabled;
     if (captchaEnabled.value) {
       codeUrl.value = "data:image/gif;base64," + res.img;
-      loginForm.value.uuid = res.uuid;
+      loginForm.uuid = res.uuid;
     }
   });
 }
@@ -155,11 +251,15 @@ function getCookie() {
   const username = Cookies.get("username");
   const password = Cookies.get("password");
   const rememberMe = Cookies.get("rememberMe");
-  loginForm.value = {
-    username: username === undefined ? loginForm.value.username : username,
-    password: password === undefined ? loginForm.value.password : decrypt(password),
-    rememberMe: rememberMe === undefined ? false : Boolean(rememberMe)
-  };
+  if (username) {
+    loginForm.username = username;
+  }
+  if (password) {
+    loginForm.password = decrypt(password);
+  }
+  if (rememberMe !== undefined) {
+    loginForm.rememberMe = Boolean(rememberMe);
+  }
 }
 
 getCode();
@@ -228,5 +328,17 @@ getCookie();
 .login-code-img {
   height: 40px;
   padding-left: 12px;
+}
+
+.verification-method {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.login-sms-code {
+  width: 33%;
+  height: 40px;
+  float: right;
 }
 </style>

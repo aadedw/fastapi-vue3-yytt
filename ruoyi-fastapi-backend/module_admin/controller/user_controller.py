@@ -265,6 +265,9 @@ async def query_detail_system_user_profile(
     query_db: Annotated[AsyncSession, DBSessionDependency()],
     current_user: Annotated[CurrentUserModel, CurrentUserDependency()],
 ) -> Response:
+    logger.info(f'[DEBUG] current_user: {current_user}')
+    logger.info(f'[DEBUG] current_user.user: {current_user.user}')
+    logger.info(f'[DEBUG] current_user.user.user_id: {current_user.user.user_id}')
     profile_user_result = await UserService.user_profile_services(query_db, current_user.user.user_id)
     logger.info(f'获取user_id为{current_user.user.user_id}的信息成功')
 

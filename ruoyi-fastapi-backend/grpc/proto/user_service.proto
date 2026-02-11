@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package user;
+
+// 用户服务定义
+
+// 用户信息
+message UserInfo {
+  int32 user_id = 1;
+  string user_name = 2;
+  string nick_name = 3;
+  string email = 4;
+  string phone_number = 5;
+  string avatar = 6;
+  string status = 7;
+}
+
+// 用户列表请求
+message GetUserListRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  string user_name = 3;
+  string nick_name = 4;
+}
+
+// 用户列表响应
+message GetUserListResponse {
+  int32 total = 1;
+  repeated UserInfo users = 2;
+}
+
+// 用户详情请求
+message GetUserDetailRequest {
+  int32 user_id = 1;
+}
+
+// 用户详情响应
+message GetUserDetailResponse {
+  UserInfo user = 1;
+}
+
+// 创建用户请求
+message CreateUserRequest {
+  UserInfo user = 1;
+}
+
+// 创建用户响应
+message CreateUserResponse {
+  bool success = 1;
+  int32 user_id = 2;
+  string message = 3;
+}
+
+// 用户服务
+service UserService {
+  // 获取用户列表
+  rpc GetUserList (GetUserListRequest) returns (GetUserListResponse);
+  
+  // 获取用户详情
+  rpc GetUserDetail (GetUserDetailRequest) returns (GetUserDetailResponse);
+  
+  // 创建用户
+  rpc CreateUser (CreateUserRequest) returns (CreateUserResponse);
+}

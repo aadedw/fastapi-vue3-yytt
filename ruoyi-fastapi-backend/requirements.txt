@@ -1,9 +1,11 @@
+# 核心框架
 aiofiles==25.1.0
 alembic==1.16.5
 APScheduler==3.11.1
 async-lru==2.0.5
 asyncmy==0.2.10
 bcrypt==5.0.0
+python-consul==1.1.0
 fastapi[all]==0.125.0
 loguru==0.7.3
 openpyxl==3.1.5
@@ -18,3 +20,17 @@ ruff==0.14.10
 SQLAlchemy[asyncio]==2.0.45
 sqlglot[rs]==28.5.0
 user-agents==2.2.0
+
+# 监控
+prometheus-fastapi-instrumentator==6.0.0
+prometheus-client==0.21.0
+
+# OpenTelemetry追踪
+opentelemetry-api==1.24.0
+opentelemetry-sdk==1.24.0
+opentelemetry-exporter-otlp-proto-http==1.24.0
+opentelemetry-instrumentation-fastapi==0.45b0
+opentelemetry-instrumentation-requests==0.45b0
+opentelemetry-instrumentation-httpx==0.45b0
+opentelemetry-instrumentation-redis==0.45b0
+# opentelemetry-instrumentation-sqlalchemy==0.45b0  # 暂时注释，避免构建失败

@@ -77,8 +77,11 @@ const queryParams = ref({
 function getList() {
   loading.value = true;
   initData(queryParams.value).then(response => {
-    onlineList.value = response.rows;
-    total.value = response.total;
+    onlineList.value = response.data?.rows || [];
+    total.value = response.data?.total || 0;
+    loading.value = false;
+  }).catch(error => {
+    console.error('获取在线用户列表失败:', error);
     loading.value = false;
   });
 }

@@ -1,0 +1,62 @@
+routes:
+  # 统一添加JWT验证到所有路由
+  - uri: /docker-api/*
+    id: docker-api-global-route
+    plugins:
+      jwt-auth:
+        key_claim_name: "key"
+      proxy-rewrite:
+        headers:
+          set:
+            X-User-Id: "$jwt_claim[sub]"
+            X-User-Name: "$jwt_claim[user_name]"
+            X-User-Key: "$jwt_claim[key]"
+
+  # docker-api-apps服务路由 - 使用Consul服务发现
+  - uri: /docker-api/apps/*
+    id: docker-api-apps-route
+    upstream:
+      service_name: apps
+      discovery_type: consul
+      type: roundrobin
+    plugins:
+      proxy-rewrite:
+        regex_uri: ["^/docker-api/apps/(.*)", "/$1"]
+
+  # docker-api-system服务路由 - 使用Consul服务发现
+  - uri: /docker-api/system/*
+    id: docker-api-system-route
+    upstream:
+      service_name: core
+      discovery_type: consul
+      type: roundrobin
+    plugins:
+      proxy-rewrite:
+        headers:
+          set:
+            X-User-Id: "$jwt_claim[sub]"
+            X-User-Name: "$jwt_claim[user_name]"
+            X-User-Key: "$jwt_claim[key]"
+        regex_uri: ["^/docker-api/system/(.*)", "/system/$1"]
+
+  # docker-api-auth服务路由 - 使用Consul服务发现
+  - uri: /docker-api/auth/*
+    id: docker-api-auth-route
+    upstream:
+      service_name: auth
+      discovery_type: consul
+      type: roundrobin
+    plugins:
+      proxy-rewrite:
+        regex_uri: ["^/docker-api/auth/(.*)", "/$1"]
+
+  # docker-api-monitor服务路由 - 使用Consul服务发现
+  - uri: /docker-api/monitor/*
+    id: docker-api-monitor-route
+    upstream:
+      service_name: monitor
+      discovery_type: consul
+      type: roundrobin
+    plugins:
+      proxy-rewrite:
+        regex_uri: ["^/docker-api/monitor/(.*)", "/$1"]

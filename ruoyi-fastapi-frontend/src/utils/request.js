@@ -22,6 +22,11 @@ const service = axios.create({
 
 // request拦截器
 service.interceptors.request.use(config => {
+  console.log('请求拦截器 - config.url:', config.url);
+  console.log('请求拦截器 - config.method:', config.method);
+  console.log('请求拦截器 - config.data:', JSON.stringify(config.data, null, 2));
+  console.log('请求拦截器 - config.headers:', JSON.stringify(config.headers, null, 2));
+  
   // 是否需要设置 token
   const isToken = (config.headers || {}).isToken === false
   // 是否需要防止数据重复提交
@@ -73,6 +78,10 @@ service.interceptors.request.use(config => {
 
 // 响应拦截器
 service.interceptors.response.use(res => {
+    // 流式响应直接返回整个响应对象
+    if (res.config.responseType === 'stream') {
+      return res
+    }
     // 未设置状态码则默认成功状态
     const code = res.data.code || 200;
     // 获取错误信息

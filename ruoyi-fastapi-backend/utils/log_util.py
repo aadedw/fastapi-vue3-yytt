@@ -41,9 +41,25 @@ class LoggerInitializer:
             '<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - '
             '<level>{message}</level>'
         )
+        
+        # JSON格式，用于发送到Logstash
+        json_format = {
+            "time": "{time:YYYY-MM-DD HH:mm:ss.SSS}",
+            "trace_id": "{trace_id}",
+            "level": "{level}",
+            "name": "{name}",
+            "function": "{function}",
+            "line": "{line}",
+            "message": "{message}",
+            "app_name": "RuoYi-FastAPI",
+            "environment": "${APP_ENV:-dev}"
+        }
+        
         _logger.remove()
         # 移除后重新添加sys.stderr, 目的: 控制台输出与文件日志内容和结构一致
         _logger.add(sys.stderr, filter=self.__filter, format=format_str, enqueue=True)
+        
+        # 添加文件输出
         _logger.add(
             self.log_path_error,
             filter=self.__filter,
@@ -53,6 +69,22 @@ class LoggerInitializer:
             enqueue=True,
             compression='zip',
         )
+        
+        # 添加Logstash输出（如果配置了LOGSTASH_HOST）
+        logstash_host = os.environ.get('LOGSTASH_HOST')
+        if logstash_host:
+            try:
+                import socket
+                host, port = logstash_host.split(':')
+                _logger.add(
+                    f'tcp://{host}:{port}',
+                    filter=self.__filter,
+                    format=str(json_format),
+                    enqueue=True,
+                    level='INFO'
+                )
+            except Exception as e:
+                print(f"Failed to connect to Logstash: {e}")
 
         return _logger
 

@@ -1,0 +1,30 @@
+# YAML lint configuration for Kubernetes files
+
+---
+extends: default
+
+rules:
+  # Use 2-space indentation (default is 4)
+  indentation:
+    spaces: 2
+    indent-sequences: true
+    check-multi-line-strings: false
+
+  # Increase line length limit for Kubernetes manifests
+  line-length:
+    max: 120
+    allow-non-breakable-words: true
+    allow-non-breakable-inline-mappings: true
+
+  # Other rules
+  document-start:
+    present: true
+    level: warning
+
+  trailing-spaces:
+    level: warning
+
+  truthy:
+    level: warning
+    allowed-values: ['true', 'false']
+    check-keys: false

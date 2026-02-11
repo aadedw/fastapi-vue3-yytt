@@ -1,0 +1,8 @@
+consumers:
+  - username: "ruoyi-client"
+    plugins:
+      jwt-auth:
+        key: "b01c66dc2c58dc6a0aabfe2144256be36226de378bf87f72c0c795dda67f4d55"
+        secret: "b01c66dc2c58dc6a0aabfe2144256be36226de378bf87f72c0c795dda67f4d55"
+        algorithm: "HS256"
+        exp: 86400

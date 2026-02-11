@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from enum import Enum
 from typing import Annotated, Any, Callable, Literal, Optional, Union
 
+from utils.log_util import logger
+
 from annotated_doc import Doc
 from fastapi import FastAPI, params
 from fastapi.datastructures import Default
@@ -307,7 +309,7 @@ class RouterRegister:
         :return: py文件路径列表
         """
         controller_files = []
-        # 遍历所有目录，查找controller目录
+        # 遍历所有目录，查找controller目录（无论在哪个级别）
         for root, _dirs, files in os.walk(self.project_root):
             # 检查当前目录是否为controller目录
             if os.path.basename(root) == 'controller':
@@ -332,20 +334,31 @@ class RouterRegister:
             module_name = relative_path.replace(os.sep, '.')[:-3]
 
             try:
+                logger.info(f'尝试导入模块: {module_name}')
                 # 动态导入模块
                 module = importlib.import_module(module_name)
+                logger.info(f'成功导入模块: {module_name}')
                 # 遍历模块属性，寻找APIRouter和APIRouterPro实例
                 for attr_name in dir(module):
-                    attr = getattr(module, attr_name)
-                    # 对于APIRouterPro实例，只有当auto_register=True时才添加
-                    if isinstance(attr, APIRouterPro):
-                        if attr.auto_register:
+                    try:
+                        attr = getattr(module, attr_name)
+                        logger.info(f'检查属性: {attr_name}, 类型: {type(attr)}')
+                        # 对于APIRouterPro实例，只有当auto_register=True时才添加
+                        if isinstance(attr, APIRouterPro):
+                            logger.info(f'找到APIRouterPro实例: {attr_name}, auto_register: {attr.auto_register}')
+                            if attr.auto_register:
+                                routers.append((attr_name, attr))
+                                logger.info(f'添加APIRouterPro实例: {attr_name}')
+                        # 对于APIRouter实例，直接添加
+                        elif isinstance(attr, APIRouter):
+                            logger.info(f'找到APIRouter实例: {attr_name}')
                             routers.append((attr_name, attr))
-                    # 对于APIRouter实例，直接添加
-                    elif isinstance(attr, APIRouter):
-                        routers.append((attr_name, attr))
+                            logger.info(f'添加APIRouter实例: {attr_name}')
+                    except Exception as e:
+                        logger.error(f'获取属性 {attr_name} 失败: {e}')
             except Exception as e:
-                print(f'Error importing module {module_name}: {e}')
+                logger.error(f'导入模块 {module_name} 失败: {e}')
+        logger.info(f'最终找到的路由实例数量: {len(routers)}')
         return routers
 
     def _sort_routers(self, routers: list[tuple[str, APIRouter]]) -> list[tuple[str, APIRouter]]:
@@ -383,14 +396,19 @@ class RouterRegister:
 
         :return: None
         """
+        logger.info(f'项目根目录: {self.project_root}')
         # 查找所有controller目录下的py文件
         controller_files = self._find_controller_files()
+        logger.info(f'找到的controller文件: {controller_files}')
         # 导入模块并获取路由实例
         routers = self._import_module_and_get_routers(controller_files)
+        logger.info(f'找到的路由实例: {[attr_name for attr_name, router in routers]}')
         # 按规则排序路由
         sorted_routers = self._sort_routers(routers)
+        logger.info(f'排序后的路由实例: {[attr_name for attr_name, router in sorted_routers]}')
         # 注册路由到FastAPI应用
         self._register_routers_to_app(sorted_routers)
+        logger.info('路由注册完成')
 
 
 def auto_register_routers(app: FastAPI) -> None:
@@ -400,6 +418,12 @@ def auto_register_routers(app: FastAPI) -> None:
     :param app: FastAPI对象
     :return: None
     """
+    print(f'调用auto_register_routers，app: {app}')
+    logger.info(f'调用auto_register_routers，app: {app}')
     # 使用路由注册器进行注册
     router_register = RouterRegister(app)
+    print(f'创建RouterRegister实例: {router_register}')
+    logger.info(f'创建RouterRegister实例: {router_register}')
     router_register.register_routers()
+    print(f'路由注册完成')
+    logger.info(f'路由注册完成')

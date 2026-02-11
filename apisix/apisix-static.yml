@@ -1,0 +1,53 @@
+# APISIX静态路由配置文件
+routes:
+  # apps服务路由
+  - uri: /apps/*
+    id: apps-route
+    upstream_id: apps-upstream
+    plugins:
+      proxy-rewrite:
+        regex_uri: ["^/apps/(.*)", "/$1"]
+  # core服务路由
+  - uri: /core/*
+    id: core-route
+    upstream_id: core-upstream
+    plugins:
+      proxy-rewrite:
+        regex_uri: ["^/core/(.*)", "/$1"]
+
+# 静态上游服务配置
+upstreams:
+  # apps服务上游
+  - id: apps-upstream
+    type: roundrobin
+    nodes:
+      "ruoyi-fastapi-apps:9099": 1
+    check:
+      active:
+        timeout: 1
+        http_path: /health
+        host: ruoyi-fastapi-apps
+        interval: 10
+        healthy:
+          successes: 1
+          http_statuses: [200, 302]
+        unhealthy:
+          failures: 3
+          http_statuses: [429, 404, 500, 501, 502, 503, 504, 505]
+  # core服务上游
+  - id: core-upstream
+    type: roundrobin
+    nodes:
+      "ruoyi-fastapi-backend:9099": 1
+    check:
+      active:
+        timeout: 1
+        http_path: /health
+        host: ruoyi-fastapi-backend
+        interval: 10
+        healthy:
+          successes: 1
+          http_statuses: [200, 302]
+        unhealthy:
+          failures: 3
+          http_statuses: [429, 404, 500, 501, 502, 503, 504, 505]

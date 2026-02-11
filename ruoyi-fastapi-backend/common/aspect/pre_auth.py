@@ -1,16 +1,19 @@
+# -*- coding: utf-8 -*-
+import logging
 import re
 from typing import Literal, Optional, TypedDict, Union
 
 from fastapi import Depends, Request, params
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.ext.asyncio import AsyncSession
 
+from common.auth_client import get_current_user as get_auth_user
 from common.context import RequestContext
 from config.env import AppConfig
-from config.get_db import get_db
 from exceptions.exception import AuthException
 from module_admin.entity.vo.user_vo import CurrentUserModel
-from module_admin.service.login_service import LoginService
+
+logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
 
 
 # 定义排除路由的字典结构
@@ -80,12 +83,11 @@ class PreAuth:
         # 添加开始和结束锚点，确保精确匹配
         return re.compile(f'^{pattern_str}$')
 
-    async def __call__(self, request: Request, db: AsyncSession = Depends(get_db)) -> Union[CurrentUserModel, None]:
+    async def __call__(self, request: Request) -> Union[CurrentUserModel, None]:
         """
         执行登录认证校验
 
         :param request: 当前请求对象
-        :param db: 数据库会话
         :return: 当前用户信息
         """
         # 获取当前请求路径和方法
@@ -95,9 +97,13 @@ class PreAuth:
         # 从配置中获取APP_ROOT_PATH
         app_root_path = AppConfig.app_root_path
 
-        # 去掉APP_ROOT_PATH前缀
-        if app_root_path and path.startswith(app_root_path):
+        # 去掉APP_ROOT_PATH前缀，但不要去掉根路径'/'
+        if app_root_path and app_root_path != '/' and path.startswith(app_root_path):
             path = path[len(app_root_path) :]
+        
+        # 特殊处理configKey接口，无需认证
+        if path.startswith('/system/config/configKey/') and method == 'GET':
+            return None
 
         # 设置上下文变量
         RequestContext.set_current_exclude_patterns(self.exclude_patterns)
@@ -121,8 +127,35 @@ class PreAuth:
         token = request.headers.get('Authorization')
         if not token:
             raise AuthException(data='', message='用户未登录，请先完成登录')
-        current_user = await LoginService.get_current_user(request, token, db)
-        return current_user
+        
+        # 统一处理Bearer前缀（带或不带空格）
+        if token.startswith('Bearer'):
+            token = token.split(' ', 1)[1] if ' ' in token else token[6:]
+        
+        # 使用认证客户端获取用户信息
+        # 注意：在API网关集中认证模式下，API网关已经验证了token的有效性
+        # 这里主要是获取用户的详细信息用于业务逻辑
+        try:
+            # 将请求头传递给get_auth_user方法，以便优先从请求头获取用户信息
+            logger.info(f"调用认证服务获取用户信息，token: {token[:10]}...")
+            user_info = await get_auth_user(token, headers=request.headers)
+            logger.info(f"认证服务返回的用户信息: {user_info}")
+            if not user_info:
+                # 在API网关集中认证模式下，token本身是有效的，但可能无法获取用户信息
+                # 这里可以根据实际业务需求决定是抛出异常还是返回默认用户信息
+                raise AuthException(data='', message='获取用户信息失败')
+            
+            # 将响应数据转换为CurrentUserModel
+            current_user = CurrentUserModel(**user_info)
+            
+            # 设置当前用户到上下文
+            RequestContext.set_current_user(current_user)
+            
+            return current_user
+        except Exception as e:
+            # 在API网关集中认证模式下，认证失败可能是因为无法获取用户信息，而不是token无效
+            logger.error(f"获取用户信息失败: {e}", exc_info=True)
+            raise AuthException(data='', message='获取用户信息失败')
 
 
 def PreAuthDependency(exclude_routes: Optional[list[ExcludeRoute]] = None) -> params.Depends:  # noqa: N802
@@ -137,10 +170,51 @@ def PreAuthDependency(exclude_routes: Optional[list[ExcludeRoute]] = None) -> pa
     return Depends(PreAuth(exclude_routes))
 
 
+async def get_current_user(request: Request) -> CurrentUserModel:
+    """
+    获取当前用户信息
+
+    :param request: 当前请求对象
+    :return: 当前用户信息
+    """
+    # 获取token
+    token = request.headers.get('Authorization')
+    
+    if not token:
+        raise AuthException(data='', message='用户未登录，请先完成登录')
+    
+    # 统一处理Bearer前缀（带或不带空格）
+    if token.startswith('Bearer'):
+        token = token.split(' ', 1)[1] if ' ' in token else token[6:]
+    
+    # 使用认证客户端获取用户信息
+    # 注意：在API网关集中认证模式下，API网关已经验证了token的有效性
+    try:
+        # 将请求头传递给get_auth_user方法，以便优先从请求头获取用户信息
+        logger.info(f"调用认证服务获取用户信息，token: {token[:10]}...")
+        user_info = await get_auth_user(token, headers=dict(request.headers))
+        logger.info(f"认证服务返回的用户信息: {user_info}")
+        if not user_info:
+            # 在API网关集中认证模式下，token本身是有效的，但可能无法获取用户信息
+            raise AuthException(data='', message='获取用户信息失败')
+        
+        # 将响应数据转换为CurrentUserModel
+        current_user = CurrentUserModel(**user_info)
+        
+        # 设置当前用户到上下文
+        RequestContext.set_current_user(current_user)
+        
+        return current_user
+    except Exception as e:
+        # 在API网关集中认证模式下，认证失败可能是因为无法获取用户信息，而不是token无效
+        logger.error(f"获取用户信息失败: {e}", exc_info=True)
+        raise AuthException(data='', message='获取用户信息失败')
+
+
 def CurrentUserDependency() -> params.Depends:  # noqa: N802
     """
     当前登录用户信息依赖
 
     :return: 当前登录用户信息依赖
     """
-    return Depends(LoginService.get_current_user)
+    return Depends(get_current_user)

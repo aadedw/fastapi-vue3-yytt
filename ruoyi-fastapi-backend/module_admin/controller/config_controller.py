@@ -6,10 +6,10 @@ from fastapi.responses import StreamingResponse
 from pydantic_validation_decorator import ValidateFields
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from common.annotation.log_annotation import Log
 from common.aspect.db_seesion import DBSessionDependency
 from common.aspect.interface_auth import UserInterfaceAuthDependency
 from common.aspect.pre_auth import CurrentUserDependency, PreAuthDependency
+from common.annotation.log_annotation import Log
 from common.enums import BusinessType
 from common.router import APIRouterPro
 from common.vo import DataResponseModel, PageResponseModel, ResponseBaseModel
@@ -21,8 +21,10 @@ from utils.log_util import logger
 from utils.response_util import ResponseUtil
 
 config_controller = APIRouterPro(
-    prefix='/system/config', order_num=9, tags=['系统管理-参数管理'], dependencies=[PreAuthDependency()]
+    prefix='/system/config', order_num=9, tags=['系统管理-参数管理']
 )
+
+
 
 
 @config_controller.get(
@@ -30,7 +32,7 @@ config_controller = APIRouterPro(
     summary='获取参数分页列表接口',
     description='用于获取参数分页列表',
     response_model=PageResponseModel[ConfigModel],
-    dependencies=[UserInterfaceAuthDependency('system:config:list')],
+    dependencies=[PreAuthDependency(), UserInterfaceAuthDependency('system:config:list')],
 )
 async def get_system_config_list(
     request: Request,
@@ -49,7 +51,7 @@ async def get_system_config_list(
     summary='新增参数接口',
     description='用于新增参数',
     response_model=ResponseBaseModel,
-    dependencies=[UserInterfaceAuthDependency('system:config:add')],
+    dependencies=[PreAuthDependency(), UserInterfaceAuthDependency('system:config:add')],
 )
 @ValidateFields(validate_model='add_config')
 @Log(title='参数管理', business_type=BusinessType.INSERT)
@@ -74,7 +76,7 @@ async def add_system_config(
     summary='编辑参数接口',
     description='用于编辑参数',
     response_model=ResponseBaseModel,
-    dependencies=[UserInterfaceAuthDependency('system:config:edit')],
+    dependencies=[PreAuthDependency(), UserInterfaceAuthDependency('system:config:edit')],
 )
 @ValidateFields(validate_model='edit_config')
 @Log(title='参数管理', business_type=BusinessType.UPDATE)
@@ -97,7 +99,7 @@ async def edit_system_config(
     summary='刷新参数缓存接口',
     description='用于刷新参数缓存',
     response_model=ResponseBaseModel,
-    dependencies=[UserInterfaceAuthDependency('system:config:remove')],
+    dependencies=[PreAuthDependency(), UserInterfaceAuthDependency('system:config:remove')],
 )
 @Log(title='参数管理', business_type=BusinessType.UPDATE)
 async def refresh_system_config(
@@ -115,7 +117,7 @@ async def refresh_system_config(
     summary='删除参数接口',
     description='用于删除参数',
     response_model=ResponseBaseModel,
-    dependencies=[UserInterfaceAuthDependency('system:config:remove')],
+    dependencies=[PreAuthDependency(), UserInterfaceAuthDependency('system:config:remove')],
 )
 @Log(title='参数管理', business_type=BusinessType.DELETE)
 async def delete_system_config(
@@ -135,7 +137,7 @@ async def delete_system_config(
     summary='获取参数详情接口',
     description='用于获取指定参数的详细信息',
     response_model=DataResponseModel[ConfigModel],
-    dependencies=[UserInterfaceAuthDependency('system:config:query')],
+    dependencies=[PreAuthDependency(), UserInterfaceAuthDependency('system:config:query')],
 )
 async def query_detail_system_config(
     request: Request,
@@ -175,7 +177,7 @@ async def query_system_config(request: Request, config_key: str) -> Response:
             },
         }
     },
-    dependencies=[UserInterfaceAuthDependency('system:config:export')],
+    dependencies=[PreAuthDependency(), UserInterfaceAuthDependency('system:config:export')],
 )
 @Log(title='参数管理', business_type=BusinessType.EXPORT)
 async def export_system_config_list(

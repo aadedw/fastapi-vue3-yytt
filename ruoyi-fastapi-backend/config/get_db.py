@@ -12,8 +12,14 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
     :return:
     """
-    async with AsyncSessionLocal() as current_db:
-        yield current_db
+    db = AsyncSessionLocal()
+    try:
+        yield db
+    except Exception as e:
+        await db.rollback()
+        raise e
+    finally:
+        await db.close()
 
 
 async def init_create_table() -> None:

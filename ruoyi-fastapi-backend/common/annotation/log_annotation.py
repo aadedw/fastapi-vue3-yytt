@@ -1,6 +1,7 @@
 import inspect
 import json
 import time
+import random
 from collections.abc import Awaitable
 from datetime import datetime
 from functools import wraps
@@ -17,10 +18,16 @@ from user_agents import parse
 
 from common.context import RequestContext
 from common.enums import BusinessType
-from config.env import AppConfig
+from common.consul.consul_util import ConsulUtil
+from config.env import AppConfig, ConsulConfig
+
+# 确保AppConfig有app_env属性
+if not hasattr(AppConfig, 'app_env'):
+    AppConfig.app_env = 'dev'
 from exceptions.exception import LoginException, ServiceException, ServiceWarning
-from module_admin.entity.vo.log_vo import LogininforModel, OperLogModel
-from module_admin.service.log_service import LoginLogService, OperationLogService
+# 暂时注释掉module_admin模块的依赖，使用本地日志记录
+# from module_admin.entity.vo.log_vo import LogininforModel, OperLogModel
+# from module_admin.service.log_service import LoginLogService, OperationLogService
 from utils.dependency_util import DependencyUtil
 from utils.log_util import logger
 from utils.response_util import ResponseUtil
@@ -73,6 +80,12 @@ class Log:
             oper_url = request.url.path
             # 获取请求ip
             oper_ip = request.headers.get('X-Forwarded-For')
+            # 如果没有X-Forwarded-For头，尝试从request.client获取IP
+            if not oper_ip and hasattr(request, 'client') and request.client:
+                oper_ip = request.client.host
+            # 确保oper_ip有默认值
+            if not oper_ip:
+                oper_ip = '127.0.0.1'
             # 获取请求ip归属区域
             oper_location = await self._get_oper_location(oper_ip)
             # 获取请求参数
@@ -107,45 +120,78 @@ class Log:
             # 根据响应结果获取响应状态及异常信息
             status, error_msg = self._get_status_and_error_msg(result_dict)
             # 根据日志类型向对应的日志表插入数据
-            if self.log_type == 'login':
-                # 登录请求来自于api文档时不记录登录日志，其余情况则记录
-                if request_from_swagger or request_from_redoc:
-                    pass
-                else:
-                    user = kwargs.get('form_data')
-                    login_log.update(
-                        {
-                            'loginTime': oper_time,
-                            'userName': user.username,
-                            'status': str(status),
-                            'msg': result_dict.get('msg'),
-                        }
-                    )
+            try:
+                if self.log_type == 'login':
+                    # 登录请求来自于api文档时不记录登录日志，其余情况则记录
+                    if request_from_swagger or request_from_redoc:
+                        pass
+                    else:
+                        # 尝试从不同的参数名中获取用户信息
+                        user = kwargs.get('form_data')
+                        if not user:
+                            user = kwargs.get('login_request')
+                        
+                        # 获取用户名
+                        user_name = None
+                        if user:
+                            if hasattr(user, 'username'):
+                                user_name = user.username
+                            elif hasattr(user, 'user_name'):
+                                user_name = user.user_name
+                            elif isinstance(user, dict):
+                                user_name = user.get('username') or user.get('user_name')
+                        
+                        login_log.update(
+                            {
+                                'loginTime': oper_time.strftime('%Y-%m-%d %H:%M:%S.%f'),
+                                'userName': user_name,
+                                'status': str(status),
+                                'msg': result_dict.get('msg'),
+                            }
+                        )
 
-                    await LoginLogService.add_login_log_services(query_db, LogininforModel(**login_log))
-            else:
-                current_user = RequestContext.get_current_user()
-                oper_name = current_user.user.user_name
-                dept_name = current_user.user.dept.dept_name if current_user.user.dept else None
-                operation_log = OperLogModel(
-                    title=self.title,
-                    businessType=self.business_type,
-                    method=func_path,
-                    requestMethod=request_method,
-                    operatorType=operator_type,
-                    operName=oper_name,
-                    deptName=dept_name,
-                    operUrl=oper_url,
-                    operIp=oper_ip,
-                    operLocation=oper_location,
-                    operParam=oper_param,
-                    jsonResult=json_result,
-                    status=status,
-                    errorMsg=error_msg,
-                    operTime=oper_time,
-                    costTime=int(cost_time),
-                )
-                await OperationLogService.add_operation_log_services(query_db, operation_log)
+                        # 调用monitor微服务记录登录日志
+                        await self._send_log_to_monitor(
+                            category='login_log',
+                            log_data=login_log
+                        )
+                else:
+                    current_user = RequestContext.get_current_user()
+                    oper_name = current_user.user.user_name
+                    dept_name = current_user.user.dept.dept_name if current_user.user.dept else None
+                    # 构建操作日志数据
+                    operation_log = {
+                        'title': self.title,
+                        'businessType': self.business_type,
+                        'method': func_path,
+                        'requestMethod': request_method,
+                        'operatorType': operator_type,
+                        'operName': oper_name,
+                        'deptName': dept_name,
+                        'operUrl': oper_url,
+                        'operIp': oper_ip,
+                        'operLocation': oper_location,
+                        'operParam': oper_param,
+                        'jsonResult': json_result,
+                        'status': status,
+                        'errorMsg': error_msg,
+                        'operTime': oper_time.strftime('%Y-%m-%d %H:%M:%S.%f'),
+                        'costTime': int(cost_time),
+                    }
+                    
+                    # 调用monitor微服务记录操作日志
+                    await self._send_log_to_monitor(
+                        category='operation_log',
+                        log_data=operation_log
+                    )
+            except Exception as e:
+                # monitor微服务调用失败，使用本地日志记录
+                logger.error(f'调用monitor微服务记录日志失败: {e}')
+                # 在本地记录日志
+                if self.log_type == 'login':
+                    logger.info(f'登录日志: {login_log}')
+                else:
+                    logger.info(f'操作日志: {operation_log}')
 
             return result
 
@@ -292,6 +338,8 @@ class Log:
         """
         if 'form_data' in origin_kwargs:
             origin_kwargs['form_data'].login_info = login_log
+        elif 'login_request' in origin_kwargs:
+            origin_kwargs['login_request'].login_info = login_log
 
     def _get_status_and_error_msg(self, result_dict: dict) -> tuple[int, str]:
         """
@@ -344,6 +392,64 @@ class Log:
             result_dict = {'code': result.status_code, 'message': '获取失败'}
 
         return result_dict
+    
+    async def _send_log_to_monitor(self, category: str, log_data: dict) -> None:
+        """
+        发送日志到monitor微服务
+        
+        :param category: 日志类别
+        :param log_data: 日志数据
+        :return: None
+        """
+        monitor_url = None
+        
+        # 构建完整的日志数据
+        full_log_data = {
+            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f"),
+            "level": "INFO",
+            "category": category,
+            "app_name": "RuoYi-FastAPI",
+            "environment": AppConfig.app_env,
+            "message": f"{category.replace('_', ' ').capitalize()}",
+            "log_data": log_data
+        }
+        
+        # 尝试从Consul服务发现获取monitor服务地址
+        if ConsulConfig.consul_enabled:
+            try:
+                # 从Consul发现monitor服务
+                monitor_service_instances = ConsulUtil.discover_service(
+                    host=ConsulConfig.consul_host,
+                    port=ConsulConfig.consul_port,
+                    service_name="monitor"
+                )
+                
+                if monitor_service_instances:
+                    # 随机选择一个服务实例
+                    instance = random.choice(monitor_service_instances)
+                    monitor_url = f"http://{instance['ip']}:{instance['port']}/monitor/log"
+            except Exception as e:
+                logger.error(f"从Consul发现monitor服务失败: {e}")
+        
+        # 如果没有从Consul获取到地址，使用默认地址（作为备选）
+        if not monitor_url:
+            monitor_url = "http://ruoyi-fastapi-monitor:9201/monitor/log"
+        
+        # 发送日志到monitor微服务
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                response = await client.post(monitor_url, json=full_log_data)
+                # 检查响应状态
+                if response.status_code != 200:
+                    logger.warning(f"monitor微服务响应异常: {response.status_code} {response.text}")
+                    # 再次尝试本地记录
+                    logger.info(f"{category}日志: {log_data}")
+        except Exception as e:
+            logger.error(f"发送日志到monitor微服务失败: {e}")
+            # 本地记录日志
+            logger.info(f"{category}日志: {log_data}")
+    
+
 
 
 @alru_cache()
